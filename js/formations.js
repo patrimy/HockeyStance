@@ -170,6 +170,8 @@ export function solve({ puck, team, carrier, out = {} }) {
   const defenders = def.map(q => ({ ...flip(q), off: false }));
   const all = [...attackers, ...defenders];
   const goalies = [{ ...goalie(p), fixed: true }, { ...flip(goalie(dp)), fixed: true }];
+  // Once the puck is settled in the zone, both defenders hold the blue line.
+  if (!rush && p.x > 9) attackers.forEach(a => { if (!a.fixed && a.x < 9.2) a.x = 9.2; });
   all.forEach((a, i) => { if (!a.fixed) a.y += (i % 2 ? 1 : -1) * (0.05 + i * 0.01); }); // breaks ties when players line up
   const onside = () => { if (p.x < BLUE_X) attackers.forEach(a => { if (!a.fixed && a.x > 6.4) a.x = 6.4; }); };
   onside();

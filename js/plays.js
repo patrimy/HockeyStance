@@ -62,6 +62,8 @@ export function suggest({ puck, team, out = {} }, scene) {
     const q = clamp((laneGap(a, b, foes) - 0.7) / 2.8, 0, 1), len = dist(a, b);
     if (q < 0.12) continue;
     let s = q + (b.x - a.x) / 45 + (danger(b) - danger(a)) * 0.7;
+    // Passing out of the attack zone leaves the forwards offside.
+    if (a.x > BLUE_X && b.x < BLUE_X + 0.8) s -= 0.9;
     // A teammate standing in the lane means the nearer pass is the real option.
     if (skaters(mates).some(m => m !== r && m !== from && toSegment(turn(mates[m]), a, b).d < 1.5)) s -= 0.6;
     if (len > 22) s -= (len - 22) / 15;
