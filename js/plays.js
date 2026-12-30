@@ -23,6 +23,16 @@ function throughNet(a, b) {
   return false;
 }
 
+/** Lane quality from 0 to 1 along a line with corners. The checker right next to the passer does not count. */
+function openness(points, foes) {
+  let gap = 9;
+  points.slice(1).forEach((b, i) => {
+    const a = points[i];
+    for (const f of foes) if (dist(f, points[0]) > 3.4 && dist(f, a) > 0.01) gap = Math.min(gap, toSegment(f, a, b).d);
+  });
+  return clamp((gap - 0.7) / 2.8, 0, 1);
+}
+
 const danger = p => p.x > BLUE_X && p.x < GOAL_X ? Math.max(0, 1 - dist(p, { x: 21, y: 0 }) / 12) : 0;
 const quality = q => q > 0.6 ? 'Open' : q > 0.3 ? 'Tight' : 'Risky';
 
@@ -39,7 +49,7 @@ function describePass(from, to, a, b) {
 
 function describeSkate(a, b, free) {
   if (!free) return ['Protect the puck', 'Little room here. Use your body and the boards until help arrives.'];
-  if (a.x < -20 && b.x < -GOAL_X && Math.abs(b.y) < Math.abs(a.y)) return ['Wheel behind the net', 'Use the net to lose your checker.'];
+  if (a.x < -20 && b.x < -GOAL_X && Math.abs(b.y) < Math.abs(a.y)) return ['Wheel behind the net', 'With a step on your checker, skate around the net and use it as a shield.'];
   if (a.x > BLUE_X && dist(b, NET) < dist(a, NET) - 2.5) return ['Drive to the net', 'Attack the net with speed and make the defender turn.'];
   if (b.x < a.x - 2) return ['Turn back', 'Nothing ahead. Turn away from pressure and wait for support.'];
   if (Math.abs(b.y) > 10 && b.x > a.x) return ['Skate up the boards', 'The outside lane is open. Take the ice they give you.'];
@@ -47,16 +57,49 @@ function describeSkate(a, b, free) {
   return ['Carry the puck', 'Space ahead. Skate until somebody has to come to you.'];
 }
 
+/**
+ * The five standard breakouts from low in your own zone, plus the pass to the centre.
+ * Order for beginners: up the boards, middle, behind the net, around the boards.
+ * a: puck, mates: { role: position }, all in team frame.
+ */
+function breakouts(a, from, mates, foes) {
+  const s = a.y > 0 ? 1 : -1, list = [], others = Object.keys(mates).filter(r => r !== from);
+  const add = (to, title, why, bonus, path, end = mates[to]) => {
+    const q = openness([a, ...(path || []), end], foes);
+    if (q >= 0.12) list.push({ kind: 'pass', to, end, path, score: bonus + q * 0.5 - (q < 0.3 ? 0.6 : 0), tag: quality(q), title, why });
+  };
+  const near = others.find(r => mates[r].y * s > 8 && mates[r].x > a.x + 2 && mates[r].x < -8);
+  const middle = others.find(r => r !== near && Math.abs(mates[r].y) < 7 && mates[r].x > a.x + 2 && mates[r].x < -12 && r[0] !== 'D');
+  const partner = others.find(r => mates[r].x < -20 && dist(mates[r], a) > 5 && (r[0] === 'D' || mates[r].x < -24));
+  const far = others.filter(r => r !== near && r !== middle && r !== partner && mates[r].x < -5).sort((p, q) => mates[p].y * s - mates[q].y * s)[0];
+  const close = foes.filter(f => dist(f, a) < 7).length, chased = foes.some(f => dist(f, a) < 4);
+  if (near) add(near, `Up: pass to ${near}`, 'The first look on every breakout: up the boards to the winger on your side.', 1.3);
+  if (middle) add(middle, `Middle: pass to ${middle}`, 'The second look, when the boards are closed. Short and on the stick, never across your own net.', 0.75);
+  if (partner && a.x < -23) {
+    const behind = Math.abs(a.y) < 4 && a.x < -GOAL_X, t = Math.sign(mates[partner].y) || -s;
+    if (behind && chased) add(partner, `Reverse to ${partner}`, 'Your checker follows you around the net. Leave the puck off the boards for your partner, behind the checker\'s back.', 0.7);
+    else if (!behind && mates[partner].y * s < 2) add(partner, `Over: pass to ${partner}`, 'They crowd your side, so go behind the net to your partner on the open side.', close > 1 ? 1 : 0.55, [{ x: -28.4, y: -t * 2.4 }, { x: -28.4, y: t * 2.4 }]);
+  }
+  if (far && a.x < -23 && Math.abs(a.y) > 4) {
+    const end = { x: -17, y: -s * 13.6 };
+    add(far, `Rim it around to ${far}`, 'Under heavy pressure: hard along the boards, behind the net, to the winger on the far side.', chased ? 0.45 : 0.1,
+      [{ x: -28.6, y: s * 6 }, { x: -29.1, y: 0 }, { x: -28.6, y: -s * 7.5 }, { x: -26.2, y: -s * 11.6 }, { x: -22, y: -s * 13.7 }], end);
+  }
+  return list;
+}
+
 /** scene comes from solve(). Points in the result are in rink coordinates. */
-export function suggest({ puck, team, out = {} }, scene) {
+export function suggest({ puck, team, out = {}, level = 'beer' }, scene) {
   const turn = team === 'us' ? p => p : flip;
   const a = turn(puck), from = scene.carrier;
   const mates = scene[team], other = scene[team === 'us' ? 'them' : 'us'];
   const foes = skaters(other).map(r => turn(other[r]));
-  const plays = [];
+  const own = Object.fromEntries(skaters(mates).map(r => [r, turn(mates[r])]));
+  const plays = a.x < -21 && !out[team] ? breakouts(a, from, own, foes) : [];
+  const named = new Set(plays.map(p => p.to));
 
   for (const r of skaters(mates)) {
-    if (r === from) continue;
+    if (r === from || named.has(r)) continue;
     const b = turn(mates[r]);
     if (throughNet(a, b)) continue;
     const q = clamp((laneGap(a, b, foes) - 0.7) / 2.8, 0, 1), len = dist(a, b);
@@ -66,6 +109,8 @@ export function suggest({ puck, team, out = {} }, scene) {
     if (a.x > BLUE_X && b.x < BLUE_X + 0.8) s -= 0.9;
     // A teammate standing in the lane means the nearer pass is the real option.
     if (skaters(mates).some(m => m !== r && m !== from && toSegment(turn(mates[m]), a, b).d < 1.5)) s -= 0.6;
+    // Going backwards is the second choice while there is a way forward.
+    if (a.x < BLUE_X && b.x < a.x - 2) s -= a.x < -BLUE_X ? 0.55 : 0.4;
     if (len > 22) s -= (len - 22) / 15;
     // Never teach a pass across the front of your own net.
     if (a.x < -12 && toSegment({ x: -22.5, y: 0 }, a, b).d < 4 && Math.abs(a.y - b.y) > 7) s -= 0.8;
@@ -81,6 +126,8 @@ export function suggest({ puck, team, out = {} }, scene) {
     let s = q * 0.75 + (b.x - a.x) / 22 + (danger(b) - danger(a)) * 0.8;
     if (a.x < -15 && dist(b, { x: -23, y: 0 }) < 6) s -= 0.6;
     if (b.x > GOAL_X - 1 && a.x < GOAL_X - 1) s -= 0.3;
+    // Deep in your own zone, neither force it nor drift back towards your net.
+    if (a.x < -BLUE_X && from[0] !== 'D' && (q < 0.3 || b.x < a.x - 2)) s -= 0.4;
     // Do not skate into a teammate's space.
     if (skaters(mates).some(r => r !== from && dist(turn(mates[r]), b) < 4)) s -= 0.6;
     if (!skate || s > skate.score) skate = { kind: 'skate', end: b, score: s, q };
@@ -105,13 +152,13 @@ export function suggest({ puck, team, out = {} }, scene) {
   const s = a.y > 0 ? 1 : -1;
   if (out[team] && a.x < 0) plays.push({ kind: 'dump', end: { x: 26, y: s * 11.5 }, score: 0.95, tag: 'Safe', title: 'Clear it down the ice', why: 'Short-handed teams may ice the puck. It costs them time, and you can change players.' });
   else if (a.x < -BLUE_X) plays.push({ kind: 'dump', end: { x: 1, y: s * 13.8 }, score: 0.35, tag: 'Safe', title: 'Chip it out off the boards', why: 'You give the puck away, but the danger is gone. Fine when nothing is open.' });
-  else if (a.x > -2 && a.x < BLUE_X) plays.push({ kind: 'dump', end: { x: 27, y: s * 10.5 }, score: 0.42, tag: 'Safe', title: 'Dump it in and chase', why: 'Better than losing the puck at the blue line. Two forwards go in hard, the third stays high.' });
+  else if (a.x > -2 && a.x < BLUE_X) plays.push({ kind: 'dump', end: { x: 27, y: s * 10.5 }, score: 0.42, tag: 'Safe', title: 'Dump it in and chase', why: `Better than losing the puck at the blue line. ${level === 'advanced' ? 'Two forwards go in hard, the third stays high.' : 'One forward goes in hard, two close the boards and the middle.'}` });
 
   plays.sort((x, y) => y.score - x.score);
   const top = plays.slice(0, 3);
   const carry = plays.find(p => p.kind === 'skate');
   if (carry && !top.includes(carry)) top.push(carry);
-  return top.map(({ q, ...p }) => ({ ...p, start: puck, end: turn(p.end) }));
+  return top.map(({ q, path, ...p }) => ({ ...p, start: puck, end: turn(p.end), path: (path || []).map(turn) }));
 }
 
 /** The situation after a play. A shot returns null: the play is over. */

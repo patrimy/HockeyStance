@@ -10,18 +10,19 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const wide = matchMedia('(min-width: 760px) and (orientation: landscape), (min-width: 1000px)');
 
 // carrier: chosen role, or null when auto lets the closest player have the puck.
-let state = { puck: { x: -26, y: -10.5 }, team: 'them', carrier: null, auto: true, role: 'C', strength: 'even' };
+let state = { puck: { x: -26, y: -10.5 }, team: 'them', carrier: null, auto: true, role: 'C', strength: 'even', level: 'beer' };
 try {
   const s = JSON.parse(localStorage.getItem('hockeystance'));
   if (s && Number.isFinite(s.puck?.x) && Number.isFinite(s.puck?.y) && ROLES.includes(s.role) && ['us', 'them'].includes(s.team)) state = { ...state, ...s, puck: keepOnIce(s.puck) };
 } catch { /* first visit, or storage is off */ }
+if (state.level !== 'advanced') state.level = 'beer';
 
-let scene, plays = [], whole = false, dragging = null, busy = false;
+let scene, plays = [], whole = false, dragging = null, busy = false, route = [];
 const past = [];
 
 /** Everything the model needs. The user is never the one in the penalty box. */
 const situation = () => ({
-  puck: state.puck, team: state.team, carrier: state.carrier,
+  puck: state.puck, team: state.team, carrier: state.carrier, level: state.level,
   out: state.strength === 'kill' ? { us: state.role === 'WR' ? 'WL' : 'WR' } : state.strength === 'power' ? { them: 'WR' } : {},
 });
 
@@ -63,6 +64,28 @@ function wantedView() {
   return [-w / 2, mid - h / 2, w, h];
 }
 
+/** Points on a smooth curve through pts (Catmull-Rom). */
+function curve(pts) {
+  const out = [pts[0]];
+  for (let i = 0; i < pts.length - 1; i++) {
+    const [p, q, r, s] = [pts[Math.max(i - 1, 0)], pts[i], pts[i + 1], pts[Math.min(i + 2, pts.length - 1)]];
+    for (let k = 1; k <= 8; k++) {
+      const t = k / 8;
+      out.push([0, 1].map(j => 0.5 * (2 * q[j] + (r[j] - p[j]) * t + (2 * p[j] - 5 * q[j] + 4 * r[j] - s[j]) * t * t + (3 * q[j] - p[j] - 3 * r[j] + s[j]) * t ** 3)));
+    }
+  }
+  return out;
+}
+/** The point d metres along a line of points, or its end. */
+function along(pts, d) {
+  for (let i = 1; i < pts.length; i++) {
+    const l = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
+    if (d <= l) return pts[i - 1].map((v, j) => v + (pts[i][j] - v) * d / l);
+    d -= l;
+  }
+  return pts.at(-1);
+}
+
 function drawArrows() {
   const lines = [], nums = [];
   const start = at(state.puck);
@@ -70,6 +93,7 @@ function drawArrows() {
     const e = at(p.end), len = Math.hypot(e[0] - start[0], e[1] - start[1]) || 1;
     const u = [(e[0] - start[0]) / len, (e[1] - start[1]) / len], n = [-u[1], u[0]];
     const a = [start[0] + u[0] * 0.9, start[1] + u[1] * 0.9];
+    let lane = null;
     const cut = p.kind === 'pass' ? 1.5 : p.kind === 'shot' ? 0.8 : 0;
     const b = [e[0] - u[0] * cut, e[1] - u[1] * cut];
     const c = COLOR[state.team], head = `marker-end="url(#h-${state.team})"`;
@@ -85,12 +109,18 @@ function drawArrows() {
     } else if (p.kind === 'shot') {
       const s = k => `M${a[0] + n[0] * k} ${a[1] + n[1] * k}L${b[0] + n[0] * k - u[0]} ${b[1] + n[1] * k - u[1]}`;
       lines.push(`<path d="${s(0.22)}${s(-0.22)}" stroke="${c}" stroke-width=".2"/><path d="M${b[0] - u[0]} ${b[1] - u[1]}L${b}" stroke="${c}" stroke-width=".1" ${head}/>`);
+    } else if (p.path.length) {
+      // Around the net or the boards: a smooth line through the corners.
+      const pts = [start, ...p.path.map(at), e], last = pts.at(-2), l = Math.hypot(e[0] - last[0], e[1] - last[1]) || 1;
+      pts[pts.length - 1] = [e[0] - (e[0] - last[0]) / l * cut, e[1] - (e[1] - last[1]) / l * cut];
+      lane = curve(pts);
+      lines.push(`<path d="M${lane.slice(1).join('L')}" fill="none" stroke="${c}" stroke-width=".28" stroke-dasharray="1 .55" ${head}/>`);
     } else lines.push(`<path d="M${a}L${b}" stroke="${c}" stroke-width=".28" stroke-dasharray="${p.kind === 'dump' ? '.3 .6' : '1 .55'}" ${head}/>`);
     // Slide the number along its line until it is clear of players and other numbers.
     const team = [...skaters(scene.us).map(r => at(scene.us[r])), ...skaters(scene.them).map(r => at(scene.them[r]))];
     let best = null;
-    for (let d = 2.6; d <= Math.min(len, 13); d += 0.4) {
-      const q = [start[0] + u[0] * d, start[1] + u[1] * d];
+    for (let d = 2.6; d <= (lane ? 18 : Math.min(len, 13)); d += 0.4) {
+      const q = lane ? along(lane, d) : [start[0] + u[0] * d, start[1] + u[1] * d];
       const room = Math.min(...team.map(t => Math.hypot(t[0] - q[0], t[1] - q[1]) - 0.5), ...nums.map(t => Math.hypot(t[0] - q[0], t[1] - q[1])));
       const score = Math.min(room, 2.2) - d * 0.02;
       if (!best || score > best.score) best = { q, score };
@@ -125,10 +155,15 @@ function tick(t) {
   };
   for (const [key, tok] of Object.entries(tokens)) {
     const [team, r] = key.split('-');
-    const p = key === 'puck' ? (busy || state.puck) : scene[team][r];
+    const p = key === 'puck' ? (busy || route[0] || state.puck) : scene[team][r];
     tok.el.style.display = p ? '' : 'none';
     if (!p) { tok.now = null; continue; }
     tok.now = go(tok.now, at(p), key === 'puck' && dragging ? 1 : k);
+    if (key === 'puck' && route.length) {
+      moving = true;
+      const q = at(route[0]);
+      if (Math.hypot(tok.now[0] - q[0], tok.now[1] - q[1]) < 2) route.shift();
+    }
     tok.el.setAttribute('transform', `translate(${tok.now[0].toFixed(3)} ${tok.now[1].toFixed(3)})`);
   }
   if (!dragging) view = go(view, wantedView(), k);
@@ -155,6 +190,9 @@ function render() {
   press('zone', zoneOf(state.puck.x));
   press('strength', state.strength);
   press('role', state.role);
+  press('level', state.level);
+  $('setup').firstChild.textContent = `${{ even: '5 v 5', power: '5 v 4', kill: '4 v 5' }[state.strength]}, ${state.team === 'us' ? 'our' : 'their'} puck, ${zoneOf(state.puck.x)}`;
+  $('note').textContent = `${state.level === 'beer' ? 'Beer league shows a safe 1-2-2 forecheck and a simple 2-1-2 power play.' : 'Advanced shows a 2-1-2 forecheck and a 1-3-1 power play.'} Both levels use zone defence with a low centre and a box on the penalty kill. Your coach may want it differently.`;
   press('carrier', state.auto ? 'auto' : scene.carrier);
   $('carrier').querySelectorAll('button').forEach(b => { b.disabled = b.dataset.v === sit.out[state.team]; b.style.opacity = b.disabled ? 0.35 : 1; });
   $('carrier-h').textContent = state.team === 'us' ? 'Who has the puck on my team' : 'Which opponent has the puck';
@@ -183,12 +221,16 @@ function render() {
 }
 
 function remember() { past.push(structuredClone(state)); if (past.length > 60) past.shift(); }
-function change(patch) { if (busy) return; remember(); Object.assign(state, patch); render(); }
+function change(patch) { if (busy) return; route = []; remember(); Object.assign(state, patch); render(); }
 
 function run(play) {
   if (busy) return;
   const next = after(situation(), play);
-  if (next) return change({ puck: next.puck, team: next.team, carrier: next.carrier });
+  if (next) {
+    change({ puck: next.puck, team: next.team, carrier: next.carrier });
+    route = calm.matches ? [] : play.path.slice();
+    return;
+  }
   busy = { x: play.end.x + Math.sign(play.end.x) * 0.4, y: 0 };
   render();
   setTimeout(() => { busy = false; render(); }, 1100);
@@ -201,6 +243,7 @@ $('carrier').innerHTML = '<button data-v="auto">Closest</button>' + $('role').in
 const pick = (id, f) => $(id).addEventListener('click', e => { const b = e.target.closest('button'); if (b) f(b.dataset.v); });
 pick('role', role => change({ role }));
 pick('strength', strength => change({ strength }));
+pick('level', level => change({ level }));
 pick('team', team => { if (team !== state.team) change({ team, carrier: null, auto: true }); });
 pick('zone', z => {
   if (z === zoneOf(state.puck.x)) return;
@@ -209,8 +252,19 @@ pick('zone', z => {
 });
 pick('carrier', v => change(v === 'auto' ? { auto: true, carrier: null } : { auto: false, carrier: v }));
 $('plays').addEventListener('click', e => { const b = e.target.closest('button'); if (b) run(plays[b.dataset.i]); });
-$('back').addEventListener('click', () => { if (past.length && !busy) { state = past.pop(); render(); } });
+$('back').addEventListener('click', () => { if (past.length && !busy) { route = []; state = past.pop(); render(); } });
 $('whole').addEventListener('click', () => { whole = !whole; $('whole').setAttribute('aria-pressed', whole); $('whole').textContent = whole ? 'Zoom in' : 'Whole rink'; wake(); });
+
+// On phones the selectors above the rink fold away. The button keeps a summary of them.
+let open = false;
+try { open = localStorage.getItem('hockeystance-setup') === 'open'; } catch { /* storage is off */ }
+const fold = () => { document.body.classList.toggle('folded', !open); $('setup').setAttribute('aria-expanded', open); };
+$('setup').addEventListener('click', () => {
+  open = !open;
+  fold();
+  try { localStorage.setItem('hockeystance-setup', open ? 'open' : 'folded'); } catch { /* storage is off */ }
+});
+fold();
 
 const pointer = e => {
   const m = svg.getScreenCTM().inverse();
@@ -229,7 +283,7 @@ svg.addEventListener('pointerdown', e => {
   svg.setPointerCapture(e.pointerId);
   if (!hit) { startDrag(); if (!grab) movePuck(p); }
 });
-function startDrag() { remember(); dragging = true; svg.classList.add('drag'); }
+function startDrag() { route = []; remember(); dragging = true; svg.classList.add('drag'); }
 function movePuck(p) {
   state.puck = keepOnIce({ x: p.x + down.off.x, y: p.y + down.off.y });
   render();

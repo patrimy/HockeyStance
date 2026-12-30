@@ -1,15 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { solve, ROLES, skaters, dist, keepOnIce, BLUE_X } from '../js/formations.js';
+import { solve, ROLES, skaters, dist, keepOnIce, BLUE_X, GOAL_X } from '../js/formations.js';
 import { suggest, after } from '../js/plays.js';
 import { advise } from '../js/advice.js';
 
 function* situations() {
-  for (const out of [{}, { us: 'WL' }, { us: 'WR' }, { them: 'WR' }]) for (const team of ['us', 'them']) for (const carrier of [null, ...ROLES])
+  for (const level of ['beer', 'advanced']) for (const out of [{}, { us: 'WL' }, { us: 'WR' }, { them: 'WR' }]) for (const team of ['us', 'them']) for (const carrier of [null, ...ROLES])
     for (let x = -29; x <= 29; x += 2) for (let y = -14; y <= 14; y += 2)
-      yield { team, out, carrier, puck: keepOnIce({ x, y }) };
+      yield { level, team, out, carrier, puck: keepOnIce({ x, y }) };
 }
-const label = s => `${JSON.stringify(s.out)} ${s.team} ${s.carrier} ${s.puck.x.toFixed(1)},${s.puck.y.toFixed(1)}`;
+const label = s => `${s.level} ${JSON.stringify(s.out)} ${s.team} ${s.carrier} ${s.puck.x.toFixed(1)},${s.puck.y.toFixed(1)}`;
 
 test('everyone is on the ice, apart from each other and onside', () => {
   for (const s of situations()) {
@@ -29,7 +29,9 @@ test('the chosen carrier is at the puck and a defender is close in their own end
     const scene = solve(s), foe = scene[s.team === 'us' ? 'them' : 'us'];
     if (s.carrier && s.carrier !== s.out[s.team]) assert.equal(scene.carrier, s.carrier);
     assert.ok(dist(scene[s.team][scene.carrier], s.puck) < 3, label(s));
-    assert.ok(Math.min(...skaters(foe).map(r => dist(foe[r], s.puck))) < (Object.keys(s.out).length ? 10.5 : 5.5), `no pressure ${label(s)}`);
+    // The 1-2-2 waits in front of the net while the puck is behind it.
+    const behind = s.level === 'beer' && Math.abs(s.puck.x) > GOAL_X && Math.abs(s.puck.y) < 4;
+    assert.ok(Math.min(...skaters(foe).map(r => dist(foe[r], s.puck))) < (Object.keys(s.out).length ? 10.5 : behind ? 6.7 : 5.5), `no pressure ${label(s)}`);
   }
 });
 
@@ -63,8 +65,8 @@ test('there is always advice, and plays including somewhere to skate', () => {
   }
 });
 
-test('short-handed teams have four skaters, and the power play sets up a 1-3-1', () => {
-  const s = { team: 'us', out: { them: 'WR' }, carrier: null, puck: { x: 20, y: -11 } }, { us, them } = solve(s);
+test('short-handed teams have four skaters, and the advanced power play sets up a 1-3-1', () => {
+  const s = { level: 'advanced', team: 'us', out: { them: 'WR' }, carrier: null, puck: { x: 20, y: -11 } }, { us, them } = solve(s);
   assert.equal(skaters(us).length, 5);
   assert.deepEqual(skaters(them), ['C', 'WL', 'DL', 'DR']);
   assert.ok(us.DR.x > 15 && us.DR.y > 6);
@@ -76,6 +78,48 @@ test('no first choice is a pass across your own net front', () => {
   for (const s of situations()) {
     if (s.team !== 'us' || s.puck.x > -20 || s.puck.x < -25 || Math.abs(s.puck.y) < 6) continue;
     const p = suggest(s, solve(s))[0];
+    // Behind the net is fine, that is the 'over' breakout.
+    if (p.path.length && p.path.every(q => q.x < -GOAL_X)) continue;
     assert.ok(!(p.kind === 'pass' && p.end.x < -18 && p.end.y * s.puck.y < 0), label(s));
+  }
+});
+
+test('one forward stays high when the puck is in the corner or on the half wall', () => {
+  for (const s of situations()) {
+    if (s.team !== 'us' || s.puck.x < 19 || Math.abs(s.puck.y) < 7 || Object.keys(s.out).length) continue;
+    const { us, slots, carrier } = solve(s);
+    assert.ok(ROLES.some(r => r !== carrier && slots[r][0] !== 'D' && us[r].x < 18), label(s));
+  }
+});
+
+test('power play jobs stay the same when the puck changes sides', () => {
+  const at = (level, y) => solve({ level, team: 'us', out: { them: 'WR' }, carrier: null, puck: { x: 20, y } }).us;
+  for (const y of [-11, 11]) {
+    const simple = at('beer', y), top = at('advanced', y);
+    for (const r of ['DL', 'DR']) assert.ok(simple[r].x < 12, `${r} left the point`);
+    assert.ok(simple.WL.y < -3 && simple.WR.y > 3 && Math.abs(simple.C.y) < 4);
+    assert.ok(top.DL.x < 12 && dist(top.WR, { x: 23, y: 0 }) < 2.5);
+    assert.ok(top.WL.y < -7 && top.DR.y > 7);
+  }
+});
+
+test('beer league sends one forechecker, advanced sends two', () => {
+  const deep = level => { const { us } = solve({ level, team: 'them', carrier: null, puck: { x: 27, y: -11 } }); return ['C', 'WL', 'WR'].filter(r => us[r].x > 20).length; };
+  assert.equal(deep('beer'), 1);
+  assert.equal(deep('advanced'), 2);
+});
+
+test('the near defender stays inside against a wide rush', () => {
+  for (const level of ['beer', 'advanced']) for (const y of [-12, 12]) {
+    const { us } = solve({ level, team: 'them', carrier: 'C', puck: { x: -9, y } }), near = us[y < 0 ? 'DL' : 'DR'];
+    assert.ok(Math.abs(near.y) < 9.5 && dist(near, { x: -9, y }) < 5.5, `${level} ${near.x} ${near.y}`);
+  }
+});
+
+test('from the corner, the first breakout is up the boards to the near winger', () => {
+  for (const level of ['beer', 'advanced']) for (const [carrier, y, to] of [['DL', -10, 'WL'], ['DR', 10, 'WR']]) {
+    const s = { level, team: 'us', out: {}, carrier, puck: { x: -26, y } }, plays = suggest(s, solve(s));
+    assert.equal(plays[0].title, `Up: pass to ${to}`);
+    assert.ok(plays.some(p => p.title.startsWith('Over')));
   }
 });

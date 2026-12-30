@@ -34,7 +34,7 @@ const TEXT = {
     Ws: ['Chase back on the inside', 'Skate for the net, not for the puck. That takes away the pass to the middle.'],
     Ww: ['Backcheck with your winger', 'Find their far-side winger and stay between them and the net.'],
     Wm: ['Backcheck your lane', 'Skate back with the winger on your side until you reach the slot.'],
-    Ds: ['Keep a tight gap', 'Skate backwards about a stick length away and steer the carrier to the boards.'],
+    Ds: ['Keep a tight gap', 'Stay inside the dots, about a stick length away, and steer the carrier to the boards.'],
     Dw: ['Hold the middle', 'Watch the pass across and protect the front of your net first.'],
     Dm: ['Stay between the dots', 'Keep the rush wide. The two defenders stay together and close the middle.'],
   },
@@ -57,7 +57,7 @@ const TEXT = {
     Dm: ['Side by side at the blue line', 'Stay between the dots and make them play the puck wide.'],
   },
   attWithLow: {
-    C: ['Support near the puck', 'Give a short option from the corner, then get open in the slot.'],
+    C: ['Stay high in the slot', 'Wait near the top of the circles. You are open for a shot, and the first forward back if they win the puck.'],
     Ws: ['Work the puck low', 'Protect it with your body and look for the slot first, the point second.'],
     Ww: ['Front of the net', 'Block the goalie\'s view, stick on the ice, ready for rebounds.'],
     Wm: ['Beside the net, in the circle', 'Be ready to shoot as soon as the pass comes out.'],
@@ -75,23 +75,34 @@ const TEXT = {
     Dm: ['On the blue line', 'Stay far enough from your partner that one opponent cannot cover both.'],
   },
   attRush: {
-    C: ['Drive the middle', 'Go hard to the net. That pushes their defenders back and opens the ice behind you.'],
+    C: ['Come in as the third forward', 'Stay a few metres behind the puck, in the middle. You are open for the drop pass and first back if it goes wrong.'],
     Ws: ['Attack wide', 'Use your speed on the outside, then cut in or stop and look for the next wave.'],
-    Ww: ['Go to the far post', 'Stay wide, then arrive at the back post for the pass across.'],
+    Ww: ['Drive to the far post', 'Go hard to the net. That pushes their defenders back and opens the ice behind you.'],
     Wm: ['Fill your lane wide', 'Stay level with the puck and give a target on the outside.'],
     Ds: ['Join as the next wave', 'Follow the rush up to the blue line for a drop pass.'],
     Dw: ['Stay back in the middle', 'You are the safety if the puck turns over.'],
     Dm: ['Follow up to the blue line', 'Stay behind the play and hold the line.'],
   },
+  // 2-1-2 forecheck. ONE_TWO_TWO below replaces it at beer league level.
   attNo: {
     C: ['Second forward: take the next pass', 'Read your winger. Close the way to the net and to their other defender.'],
     Ws: ['First forward: pressure the puck', 'Come at an angle and finish on the puck carrier. Make them hurry.'],
-    Ww: ['Third forward: stay high in the slot', 'Do not go deep. You stop the pass through the middle and come back first.'],
+    Ww: ['Third forward: stay high in the slot', 'You stop the pass through the middle, come back first, and cover the blue line when a defender steps up.'],
     Wm: ['Pressure from your side', 'Take away one side of the net, so they can only go one way.'],
     Ds: ['Hold the blue line on your side', 'Step down the boards only if you are sure to get the puck.'],
     Dw: ['Middle of the blue line', 'Stay behind your partner and be ready to skate back.'],
     Dm: ['Hold the blue line together', 'Stay between the dots and watch for the long pass.'],
   },
+};
+// 1-2-2 forecheck: one goes in, two wait higher up, the defenders hold the line.
+const ONE_TWO_TWO = {
+  C: ['First forward: steer the puck', 'Come at an angle and take the middle away, so they must use the boards. Do not chase behind the net.'],
+  Ws: ['Close the boards', 'Wait on the wall near the top of the circle. The pass up to their winger is yours.'],
+  Ww: ['Stay high in the middle', 'Take away the pass through the centre. Cover the blue line when a defender steps up.'],
+  Wm: ['Wait high on your side', 'Stay near the top of the circle and read which way they come out.'],
+  Ds: ['Hold the blue line on your side', 'Step down the boards only if the puck is clearly yours and a forward covers for you.'],
+  Dw: TEXT.attNo.Dw,
+  Dm: TEXT.attNo.Dm,
 };
 // Penalty kill without the puck (F = forward, D = defender).
 const KILL = {
@@ -112,15 +123,28 @@ const KILL = {
     Dm: ['Stand up at your blue line', 'Stay together and force them to dump the puck in.'],
   },
 };
-// Power play set up in the attack zone as a 1-3-1.
-const POWER = {
+// Power play set up in the attack zone. Everyone keeps one job on both sides of the ice.
+const POWER_212 = {
+  C: ['In the slot, inside their box', 'Find the hole between their four players. Shoot at once, or tip the shot from the point.'],
+  Ws: ['Run it from the boards', 'You have time. Look at the slot first, then the point, then the pass behind the net.'],
+  Ww: ['Far side of the net', 'Wait near the back post. The pass across and the rebound are yours.'],
+  Wm: ['Beside the net on your side', 'Stay open for the pass and be ready to shoot at once.'],
+  Ds: ['At the point on your side', 'You are the easy pass back. Shoot low when the lane is open, or move the puck across.'],
+  Dw: ['At the other point', 'Be open for the pass across the blue line. You are also the first one back.'],
+  Dm: ['At the point on your side', 'Stay far from your partner, so one player cannot cover both of you.'],
+};
+// 1-3-1, by job: DL on top, WL and DR on the flanks, WR at the net.
+const FLANK = {
+  s: ['Run it from the half wall', 'You have time. Draw a player towards you, then use the pass that opens.'],
+  w: ['Far-side flank', 'Wait at the circle, ready to shoot. The pass across to you is the best chance to score.'],
+  m: ['On your flank, ready to shoot', 'Stay level with the circle and give a target for the one-timer.'],
+};
+const POWER_131 = {
   C: ['In the middle of the box', 'Find the hole between their four players. Shoot at once, or pass it straight on.'],
-  Ws: ['Run it from the half wall', 'You have time. Draw a player towards you, then use the pass that opens.'],
-  Ww: ['Front of the net', 'Take the goalie\'s eyes away, tip shots and grab rebounds.'],
-  Wm: ['Off the net, ready to shoot', 'Your flank is the one-timer spot. At the net, look for the rebound.'],
-  Ds: ['Top of the 1-3-1', 'Keep the puck moving from side to side and shoot when the lane is open.'],
-  Dw: ['Far-side flank', 'Slide down to the circle. The pass across to you is the best chance to score.'],
-  Dm: ['Spread their box', 'One of you is on top, one on the flank. Move the puck faster than they can skate.'],
+  WL: FLANK,
+  WR: ['Front of the net', 'Take the goalie\'s eyes away, tip shots and grab rebounds.'],
+  DL: ['Top of the 1-3-1', 'Keep the puck moving from side to side and shoot when the lane is open. You are the first one back.'],
+  DR: FLANK,
 };
 // F3 is the centre when the puck is behind their net or in the middle.
 const HIGH_CENTRE = ['Stay high in the slot', 'Both wingers are deep, so you cover the middle and come back first.'];
@@ -133,17 +157,18 @@ function situation(x, has, carrier) {
 }
 
 /** What the "us" player in this role should do now: { title, text, cover }. */
-export function advise({ puck, team, out = {} }, scene, role) {
+export function advise({ puck, team, out = {}, level = 'beer' }, scene, role) {
   const has = team === 'us';
   if (has && scene.carrier === role) return { title: 'You have the puck', text: 'Head up before you move it. The numbered plays are your best options here.' };
   const killing = !has && out.us;
   // A short-handed centre fills in for the missing winger.
   const slot = has ? scene.slots[role] : killing && role === 'C' ? out.us : role;
-  const key = slot === 'C' ? 'C' : slot[0] +
-    (Math.abs(puck.y) < 4 ? 'm' : (puck.y < 0) === (slot[1] === 'L') ? 's' : 'w');
+  const where = Math.abs(puck.y) < 4 ? 'm' : (puck.y < 0) === (slot[1] === 'L') ? 's' : 'w';
+  const key = slot === 'C' ? 'C' : slot[0] + where, advanced = level === 'advanced';
   const sit = situation(puck.x, has, scene.carrier);
   const entry = killing ? KILL[puck.x < -7.5 ? 'own' : 'out'][key.replace('W', 'F')]
-    : has && out.them && (sit === 'attWithLow' || sit === 'attWithHigh') ? POWER[key]
+    : has && out.them && (sit === 'attWithLow' || sit === 'attWithHigh') ? (advanced ? POWER_131[slot][where] || POWER_131[slot] : POWER_212[key])
+    : sit === 'attNo' && !advanced ? ONE_TWO_TWO[key]
     : key === 'C' && sit === 'attNo' && Math.abs(puck.y) < 4 ? HIGH_CENTRE : TEXT[sit][key];
   const [title, text] = entry;
   return { title, text, cover: slot === role || killing ? null : slot };
