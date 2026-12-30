@@ -34,7 +34,7 @@ const TEXT = {
     Ws: ['Chase back on the inside', 'Skate for the net, not for the puck. That takes away the pass to the middle.'],
     Ww: ['Backcheck with your winger', 'Find their far-side winger and stay between them and the net.'],
     Wm: ['Backcheck your lane', 'Skate back with the winger on your side until you reach the slot.'],
-    Ds: ['Keep a tight gap', 'Stay inside the dots, about a stick length away, and steer the carrier to the boards.'],
+    Ds: ['Keep a tight gap', 'Skate backwards just inside the dots, close enough that they cannot cut in, and steer them to the boards.'],
     Dw: ['Hold the middle', 'Watch the pass across and protect the front of your net first.'],
     Dm: ['Stay between the dots', 'Keep the rush wide. The two defenders stay together and close the middle.'],
   },

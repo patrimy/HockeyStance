@@ -112,7 +112,7 @@ test('beer league sends one forechecker, advanced sends two', () => {
 test('the near defender stays inside against a wide rush', () => {
   for (const level of ['beer', 'advanced']) for (const y of [-12, 12]) {
     const { us } = solve({ level, team: 'them', carrier: 'C', puck: { x: -9, y } }), near = us[y < 0 ? 'DL' : 'DR'];
-    assert.ok(Math.abs(near.y) < 9.5 && dist(near, { x: -9, y }) < 5.5, `${level} ${near.x} ${near.y}`);
+    assert.ok(Math.abs(near.y) < 7.8 && near.x > -12 && dist(near, { x: -9, y }) < 5.5, `${level} ${near.x} ${near.y}`);
   }
 });
 
