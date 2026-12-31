@@ -1,10 +1,13 @@
-import { ROLES, GOAL_X, BLUE_X, HALF, solve, skaters, keepOnIce, zoneOf, dist } from './formations.js';
+import { ROLES, solve, skaters, keepOnIce, zoneOf, dist } from './formations.js';
 import { suggest, after } from './plays.js';
 import { advise } from './advice.js';
+import { RINKS, halfWidth, warp } from './rinks.js';
+import { translate } from './i18n.js';
 
 const $ = id => document.getElementById(id);
 const svg = $('board');
-const NAMES = { C: 'centre', WL: 'left wing', WR: 'right wing', DL: 'left defence', DR: 'right defence' };
+const ORDER = ['LW', 'C', 'RW', 'LD', 'RD']; // on the buttons
+const NAMES = { C: 'centre', LW: 'left wing', RW: 'right wing', LD: 'left defence', RD: 'right defence' };
 const COLOR = { us: '#1b57d0', them: '#cf1f33', you: '#ffd21f', ink: '#0c1a36' };
 const calm = matchMedia('(prefers-reduced-motion: reduce)');
 const wide = matchMedia('(min-width: 760px) and (orientation: landscape), (min-width: 1000px)');
@@ -13,9 +16,22 @@ const wide = matchMedia('(min-width: 760px) and (orientation: landscape), (min-w
 let state = { puck: { x: -26, y: -10.5 }, team: 'them', carrier: null, auto: true, role: 'C', strength: 'even', level: 'beer' };
 try {
   const s = JSON.parse(localStorage.getItem('hockeystance'));
+  // Positions were once called WL, WR, DL and DR.
+  const renamed = { WL: 'LW', WR: 'RW', DL: 'LD', DR: 'RD' };
+  if (s) { s.role = renamed[s.role] || s.role; s.carrier = renamed[s.carrier] || s.carrier; }
   if (s && Number.isFinite(s.puck?.x) && Number.isFinite(s.puck?.y) && ROLES.includes(s.role) && ['us', 'them'].includes(s.team)) state = { ...state, ...s, puck: keepOnIce(s.puck) };
 } catch { /* first visit, or storage is off */ }
 if (state.level !== 'advanced') state.level = 'beer';
+
+// Language and rink size are settings, so Undo leaves them alone.
+const prefs = { lang: navigator.language?.startsWith('de') ? 'de' : 'en', size: 'iihf' };
+try {
+  const s = JSON.parse(localStorage.getItem('hockeystance-prefs'));
+  if (['en', 'de'].includes(s?.lang)) prefs.lang = s.lang;
+  if (Object.hasOwn(RINKS, s?.size ?? '')) prefs.size = s.size;
+} catch { /* first visit, or storage is off */ }
+const t = (text, values) => translate(prefs.lang, text, values);
+const rink = () => RINKS[prefs.size];
 
 let scene, plays = [], whole = false, dragging = null, busy = false, route = [];
 const past = [];
@@ -23,29 +39,35 @@ const past = [];
 /** Everything the model needs. The user is never the one in the penalty box. */
 const situation = () => ({
   puck: state.puck, team: state.team, carrier: state.carrier, level: state.level,
-  out: state.strength === 'kill' ? { us: state.role === 'WR' ? 'WL' : 'WR' } : state.strength === 'power' ? { them: 'WR' } : {},
+  out: state.strength === 'kill' ? { us: state.role === 'RW' ? 'LW' : 'RW' } : state.strength === 'power' ? { them: 'RW' } : {},
 });
 
 /* ---------- drawing ---------- */
 
 const flat = () => wide.matches;
-const at = p => flat() ? [p.x, p.y] : [p.y, -p.x];          // portrait: attack goes up
-const ice = (sx, sy) => flat() ? { x: sx, y: sy } : { x: -sy, y: sx };
+// Model point to screen point and back. Portrait: attack goes up.
+const at = p => { const q = warp(p, RINKS.iihf, rink()); return flat() ? [q.x, q.y] : [q.y, -q.x]; };
+const ice = (sx, sy) => warp(flat() ? { x: sx, y: sy } : { x: -sy, y: sx }, rink(), RINKS.iihf);
 
-const side = s => {
-  const dots = [-7, 7].map(y => `<circle cx="${s * 20}" cy="${y}" r="4.5" class="r"/><circle cx="${s * 20}" cy="${y}" r=".4" fill="#d5283c"/><circle cx="${s * 6}" cy="${y}" r=".4" fill="#d5283c"/>`).join('');
-  return `<path d="M${s * GOAL_X} -13.6V13.6" class="r"/><path d="M${s * BLUE_X} -15V15" stroke="#2a62d6" stroke-width=".34"/>
-    <path d="M${s * GOAL_X} -1.8A1.8 1.8 0 0 ${s > 0 ? 0 : 1} ${s * GOAL_X} 1.8Z" fill="#a9d4f5" stroke="#d5283c" stroke-width=".1"/>
-    <rect x="${s > 0 ? GOAL_X : -GOAL_X - 1.1}" y="-.92" width="1.1" height="1.84" rx=".35" fill="#dfe5ee" stroke="#d5283c" stroke-width=".18"/>${dots}`;
-};
-const RINK = `<rect x="-30" y="-15" width="60" height="30" rx="8.5" fill="#fbfdff"/>
-  <path d="M0 -15V15" stroke="#d5283c" stroke-width=".34"/><circle r="4.5" fill="none" stroke="#2a62d6" stroke-width=".13"/><circle r=".3" fill="#2a62d6"/>
-  ${side(-1)}${side(1)}<rect x="-30" y="-15" width="60" height="30" rx="8.5" fill="none" stroke="#0c1a36" stroke-width=".5"/>`;
+function drawRink({ x, y, r, goal, blue, spot, near, circle, trapezoid }) {
+  const dot = (cx, cy) => `<circle cx="${cx}" cy="${cy}" r=".4" fill="#d5283c"/>`;
+  const end = halfWidth(rink(), goal), boards = `x="${-x}" y="${-y}" width="${2 * x}" height="${2 * y}" rx="${r}"`;
+  const side = s => {
+    const dots = [-spot[1], spot[1]].map(v => `<circle cx="${s * spot[0]}" cy="${v}" r="${circle}" class="r"/>${dot(s * spot[0], v)}${dot(s * near, v)}`).join('');
+    const area = trapezoid ? [-1, 1].map(k => `<path d="M${s * goal} ${k * trapezoid[0]}L${s * x} ${k * trapezoid[1]}" class="r"/>`).join('') : '';
+    return `<path d="M${s * goal} ${-end}V${end}" class="r"/><path d="M${s * blue} ${-y}V${y}" stroke="#2a62d6" stroke-width=".34"/>${area}
+      <path d="M${s * goal} -1.8A1.8 1.8 0 0 ${s > 0 ? 0 : 1} ${s * goal} 1.8Z" fill="#a9d4f5" stroke="#d5283c" stroke-width=".1"/>
+      <rect x="${s > 0 ? goal : -goal - 1.1}" y="-.92" width="1.1" height="1.84" rx=".35" fill="#dfe5ee" stroke="#d5283c" stroke-width=".18"/>${dots}`;
+  };
+  return `<rect ${boards} fill="#fbfdff"/>
+    <path d="M0 ${-y}V${y}" stroke="#d5283c" stroke-width=".34"/><circle r="${circle}" fill="none" stroke="#2a62d6" stroke-width=".13"/><circle r=".3" fill="#2a62d6"/>
+    ${side(-1)}${side(1)}<rect ${boards} fill="none" stroke="#0c1a36" stroke-width=".5"/>`;
+}
 
 const keys = ['them', 'us'].flatMap(t => ['G', ...ROLES].map(r => [t, r]));
 svg.innerHTML = `<defs>${['us', 'them', 'ink'].map(c => `<marker id="h-${c}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="1.5" markerHeight="1.5" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L10 5L0 10Z" fill="${COLOR[c]}"/></marker>`).join('')}</defs>
   <style>.r{fill:none;stroke:#d5283c;stroke-width:.13}</style>
-  <g id="rink">${RINK}</g><g id="arrows"></g>
+  <g id="rink"></g><g id="arrows"></g>
   ${keys.map(([t, r]) => `<g id="${t}-${r}"><${t === 'us' ? 'circle r="1.28"' : 'rect x="-1.18" y="-1.18" width="2.36" height="2.36" rx=".45"'} fill="${COLOR[t]}" stroke="#fff" stroke-width=".14"/><text font-size="1.55" y=".08" fill="#fff">${r}</text></g>`).join('')}
   <g id="puck"><circle r=".62" fill="#0b0f18" stroke="#fff" stroke-width=".16"/></g>
   <g id="numbers"></g>`;
@@ -55,12 +77,13 @@ tokens.puck = { el: $('puck'), now: null };
 let view = null;
 
 function wantedView() {
-  if (flat()) return [-30.7, -15.7, 61.4, 31.4];
-  const w = 30.8, box = svg.getBoundingClientRect();
-  if (whole) return [-w / 2, -30.7, w, 61.4];
-  const h = Math.min(61.4, Math.max(30, w * box.height / (box.width || 1)));
+  const X = rink().x + 0.7, Y = rink().y + 0.7;
+  if (flat()) return [-X, -Y, 2 * X, 2 * Y];
+  const w = 2 * rink().y + 0.8, box = svg.getBoundingClientRect();
+  if (whole) return [-w / 2, -X, w, 2 * X];
+  const h = Math.min(2 * X, Math.max(30, w * box.height / (box.width || 1)));
   const z = zoneOf(state.puck.x);
-  const mid = z === 'neutral' ? 0 : (z === 'defence' ? 1 : -1) * (30.7 - h / 2);
+  const mid = z === 'neutral' ? 0 : (z === 'defence' ? 1 : -1) * (X - h / 2);
   return [-w / 2, mid - h / 2, w, h];
 }
 
@@ -130,7 +153,7 @@ function drawArrows() {
   const you = nextSpot();
   if (you) {
     const a = at(scene.us[state.role]), b = at(you);
-    lines.unshift(`<path d="M${a}L${b}" stroke="#0c1a36" stroke-width=".95" opacity=".9"/><path d="M${a}L${b}" stroke="#ffd21f" stroke-width=".6"/><circle cx="${b[0]}" cy="${b[1]}" r="1.3" fill="#ffd21f" fill-opacity=".45" stroke="#0c1a36" stroke-width=".18" stroke-dasharray=".5 .35"/>`);
+    lines.unshift(`<path d="M${a}L${b}" stroke="#0c1a36" stroke-width=".95" opacity=".9"/><path d="M${a}L${b}" stroke="#ffd21f" stroke-width=".6"/><circle cx="${b[0]}" cy="${b[1]}" r="${1.3 * rink().token}" fill="#ffd21f" fill-opacity=".45" stroke="#0c1a36" stroke-width=".18" stroke-dasharray=".5 .35"/>`);
   }
   $('arrows').innerHTML = lines.join('');
   $('numbers').innerHTML = nums.map((q, i) => `<circle cx="${q[0]}" cy="${q[1]}" r=".82" fill="#fff" stroke="${COLOR[state.team]}" stroke-width=".2"/><text x="${q[0]}" y="${q[1] + 0.05}" font-size="1.25" fill="#0c1a36">${i + 1}</text>`).join('');
@@ -145,9 +168,9 @@ function nextSpot() {
 }
 
 let raf = 0, last = 0;
-function tick(t) {
-  const k = calm.matches ? 1 : 1 - Math.exp(-Math.min(t - last, 50) / 110);
-  last = t;
+function tick(time) {
+  const k = calm.matches ? 1 : 1 - Math.exp(-Math.min(time - last, 50) / 110);
+  last = time;
   let moving = false;
   const go = (now, to, f) => {
     if (!now) return to.slice();
@@ -164,7 +187,7 @@ function tick(t) {
       const q = at(route[0]);
       if (Math.hypot(tok.now[0] - q[0], tok.now[1] - q[1]) < 2) route.shift();
     }
-    tok.el.setAttribute('transform', `translate(${tok.now[0].toFixed(3)} ${tok.now[1].toFixed(3)})`);
+    tok.el.setAttribute('transform', `translate(${tok.now[0].toFixed(3)} ${tok.now[1].toFixed(3)}) scale(${rink().token})`);
   }
   if (!dragging) view = go(view, wantedView(), k);
   svg.setAttribute('viewBox', view.map(v => v.toFixed(3)).join(' '));
@@ -191,20 +214,23 @@ function render() {
   press('strength', state.strength);
   press('role', state.role);
   press('level', state.level);
-  $('setup').firstChild.textContent = `${{ even: '5 v 5', power: '5 v 4', kill: '4 v 5' }[state.strength]}, ${state.team === 'us' ? 'our' : 'their'} puck, ${zoneOf(state.puck.x)}`;
-  $('note').textContent = `${state.level === 'beer' ? 'Beer league shows a safe 1-2-2 forecheck and a simple 2-1-2 power play.' : 'Advanced shows a 2-1-2 forecheck and a 1-3-1 power play.'} Both levels use zone defence with a low centre and a box on the penalty kill. Your coach may want it differently.`;
+  press('lang', prefs.lang);
+  press('size', prefs.size);
+  words();
+  $('setup').firstChild.textContent = [{ even: '5 v 5', power: '5 v 4', kill: '4 v 5' }[state.strength], state.team === 'us' ? 'our puck' : 'their puck', zoneOf(state.puck.x)].map(s => t(s)).join(', ');
+  $('note').textContent = `${t(state.level === 'beer' ? 'Beer league shows a safe 1-2-2 forecheck and a simple 2-1-2 power play.' : 'Advanced shows a 2-1-2 forecheck and a 1-3-1 power play.')} ${t('Both levels use zone defence with a low centre and a box on the penalty kill. Your coach may want it differently.')}`;
   press('carrier', state.auto ? 'auto' : scene.carrier);
   $('carrier').querySelectorAll('button').forEach(b => { b.disabled = b.dataset.v === sit.out[state.team]; b.style.opacity = b.disabled ? 0.35 : 1; });
-  $('carrier-h').textContent = state.team === 'us' ? 'Who has the puck on my team' : 'Which opponent has the puck';
+  $('carrier-h').textContent = t(state.team === 'us' ? 'Who has the puck on my team' : 'Which opponent has the puck');
 
   const a = advise(sit, scene, state.role), [h, p, s] = $('advice').children;
-  h.textContent = a.title;
-  p.textContent = a.text;
-  s.textContent = a.cover ? `You are in the ${NAMES[a.cover]} spot, because ${a.cover} left it.` : nextSpot() ? 'If play 1 happens, skate to the dashed yellow ring.' : '';
+  h.textContent = t(a.title);
+  p.textContent = t(a.text);
+  s.textContent = a.cover ? t('You are in the {name} spot, because {r} left it.', { name: t(NAMES[a.cover]), r: a.cover }) : nextSpot() ? t('If play 1 happens, skate to the dashed yellow ring.') : '';
 
   $('side').classList.toggle('threat', state.team === 'them');
-  $('plays-h').textContent = state.team === 'us' ? 'Possible plays (tap to run one)' : 'What they can do (tap to see it)';
-  $('plays').innerHTML = plays.map((q, i) => `<li><button data-i="${i}"><b>${i + 1}</b><strong>${q.title}</strong><em>${q.tag}</em><span>${q.why}</span></button></li>`).join('');
+  $('plays-h').textContent = t(state.team === 'us' ? 'Possible plays (tap to run one)' : 'What they can do (tap to see it)');
+  $('plays').innerHTML = plays.map((q, i) => `<li><button data-i="${i}"><b>${i + 1}</b><strong>${t(q.title, { r: q.to })}</strong><em>${t(q.tag)}</em><span>${t(q.why)}</span></button></li>`).join('');
 
   ROLES.forEach(r => {
     const you = r === state.role, el = tokens[`us-${r}`].el;
@@ -213,11 +239,29 @@ function render() {
     el.firstChild.setAttribute('stroke-width', you ? 0.26 : 0.14);
     el.lastChild.setAttribute('fill', you ? COLOR.ink : '#fff');
   });
-  svg.querySelector('#rink').setAttribute('transform', flat() ? '' : 'rotate(-90)');
+  const drawn = $('rink');
+  if (drawn.dataset.size !== prefs.size) {
+    drawn.dataset.size = prefs.size;
+    drawn.innerHTML = drawRink(rink());
+    svg.style.setProperty('--shape', `${2 * rink().x + 1.4} / ${2 * rink().y + 1.4}`);
+  }
+  drawn.setAttribute('transform', flat() ? '' : 'rotate(-90)');
   if (!dragging) drawArrows();
   $('back').disabled = !past.length;
   try { localStorage.setItem('hockeystance', JSON.stringify(state)); } catch { /* storage is off */ }
   wake();
+}
+
+// Fixed texts in the page: the English original is kept from the first render.
+const fixed = [];
+function words() {
+  if (!fixed.length) {
+    document.querySelectorAll('[data-t]').forEach(el => fixed.push([v => { el.textContent = v; }, el.textContent]));
+    document.querySelectorAll('[aria-label]').forEach(el => fixed.push([v => el.setAttribute('aria-label', v), el.getAttribute('aria-label')]));
+  }
+  fixed.forEach(([set, text]) => set(t(text)));
+  $('whole').textContent = t(whole ? 'Zoom in' : 'Whole rink');
+  document.documentElement.lang = prefs.lang;
 }
 
 function remember() { past.push(structuredClone(state)); if (past.length > 60) past.shift(); }
@@ -238,11 +282,18 @@ function run(play) {
 
 /* ---------- input ---------- */
 
-$('role').innerHTML = ROLES.map(r => `<button data-v="${r}" aria-label="${NAMES[r]}">${r}</button>`).join('');
-$('carrier').innerHTML = '<button data-v="auto">Closest</button>' + $('role').innerHTML;
+$('role').innerHTML = ORDER.map(r => `<button data-v="${r}" aria-label="${NAMES[r]}">${r}</button>`).join('');
+$('carrier').innerHTML = '<button data-v="auto" data-t>Closest</button>' + $('role').innerHTML;
 const pick = (id, f) => $(id).addEventListener('click', e => { const b = e.target.closest('button'); if (b) f(b.dataset.v); });
 pick('role', role => change({ role }));
 pick('strength', strength => change({ strength }));
+const prefer = patch => {
+  Object.assign(prefs, patch);
+  try { localStorage.setItem('hockeystance-prefs', JSON.stringify(prefs)); } catch { /* storage is off */ }
+  render();
+};
+pick('lang', lang => prefer({ lang }));
+pick('size', size => prefer({ size }));
 pick('level', level => change({ level }));
 pick('team', team => { if (team !== state.team) change({ team, carrier: null, auto: true }); });
 pick('zone', z => {
@@ -253,7 +304,7 @@ pick('zone', z => {
 pick('carrier', v => change(v === 'auto' ? { auto: true, carrier: null } : { auto: false, carrier: v }));
 $('plays').addEventListener('click', e => { const b = e.target.closest('button'); if (b) run(plays[b.dataset.i]); });
 $('back').addEventListener('click', () => { if (past.length && !busy) { route = []; state = past.pop(); render(); } });
-$('whole').addEventListener('click', () => { whole = !whole; $('whole').setAttribute('aria-pressed', whole); $('whole').textContent = whole ? 'Zoom in' : 'Whole rink'; wake(); });
+$('whole').addEventListener('click', () => { whole = !whole; $('whole').setAttribute('aria-pressed', whole); words(); wake(); });
 
 // On phones the selectors above the rink fold away. The button keeps a summary of them.
 let open = false;

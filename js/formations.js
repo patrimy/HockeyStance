@@ -4,7 +4,7 @@
 // goal line is x = -26, the other one x = +26, and y < 0 is the left side when
 // facing the attack. The rink is 60 x 30 m, so x is -30..30 and y is -15..15.
 //
-// A formation lists [C, WL, WR, DL, DR]. Each table has one entry per puck
+// A formation lists [C, LW, RW, LD, RD]. Each table has one entry per puck
 // column (COLS) and holds two formations: puck on the left boards, puck in the
 // middle. The right side is the left side mirrored, and anything in between is
 // interpolated, so to change how the team plays you only edit these numbers.
@@ -12,7 +12,7 @@
 // Two levels share most tables. 'beer' (beer league) plays a 1-2-2 forecheck and
 // a 2-1-2 power play, 'advanced' a 2-1-2 forecheck and a 1-3-1 power play.
 
-export const ROLES = ['C', 'WL', 'WR', 'DL', 'DR'];
+export const ROLES = ['C', 'LW', 'RW', 'LD', 'RD'];
 export const GOAL_X = 26;
 export const BLUE_X = 7.5;
 export const HALF = { x: 30, y: 15, r: 8.5 };
@@ -63,14 +63,14 @@ const POWER_212 = [
   [[[20.5, -2.5], [20, -12.5], [22.8, 5], [10.3, -8.5], [10.3, 3]], [[20, 0], [21, -9], [21, 9], [10.3, -5], [10.3, 5]]],
   [[[20.5, -3.5], [28, -12.5], [23, 3], [10.8, -8.5], [10.5, 2.5]], [[19.5, 0], [24.5, -5.5], [24.5, 5.5], [10.5, -5], [10.5, 5]]],
 ];
-// 1-3-1: DL on top, WL and DR on the flanks, the centre in the slot, WR at the net.
+// 1-3-1: LD on top, LW and RD on the flanks, the centre in the slot, RW at the net.
 const POWER_131 = [
   [[[19.5, 0], [19, -12], [23.3, 2], [11, -10], [18, 10.5]], [[19, 0], [18.5, -10.5], [23.3, 0], [11, 0], [18.5, 10.5]]],
   [[[19, -1], [20, -12.5], [23.3, 1.5], [10.5, -3], [18.5, 10]], [[19, 0], [19.5, -10.5], [23.3, 0], [10.5, 0], [19.5, 10.5]]],
   [[[20.5, -4], [28, -12.5], [23.3, 2], [11, -5], [17, 8]], [[19.5, 0], [20, -10], [28.3, 0], [11, 0], [20, 10]]],
 ];
 
-// Penalty kill without the puck, as [left forward, right forward, DL, DR]: a box
+// Penalty kill without the puck, as [left forward, right forward, LD, RD]: a box
 // at home, one checker and three back everywhere else.
 const KILL = [
   /* own corner   */ [[[-16.5, -6.5], [-19.5, 1], [-26, -9.5], [-24, 1]], [[-18.5, -4], [-18.5, 4], [-24.6, -3.2], [-24.6, 3.2]]],
@@ -93,7 +93,7 @@ export const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
 // Puck on the left boards, in the middle and on the right boards.
 const threeWays = (rows, other = mirror) => rows.map(([left, middle]) => [left, middle, other(left)]);
-// In the 1-3-1 only the two flanks, WL and DR, trade places.
+// In the 1-3-1 only the two flanks, LW and RD, trade places.
 const swapFlanks = ([c, wl, wr, dl, dr]) => [c, dr, wr, dl, wl].map(flipY);
 const TABLES = {
   with: threeWays(WITH), kill: threeWays(KILL),
@@ -165,7 +165,7 @@ export function solve({ puck, team, carrier, out = {}, level = 'beer' }) {
   const offRoles = ROLES.filter(r => r !== out[team]);
   if (!offRoles.includes(carrier)) carrier = null;
   const p = team === 'us' ? puck : flip(puck);
-  const rush = !!carrier && carrier[0] !== 'D';
+  const rush = !!carrier && carrier[1] !== 'D';
   const off = formation(true, p, rush, out[other] && 'power', level);
   const def = formation(false, flip(p), rush, out[other] && 'kill', level);
 
@@ -195,7 +195,7 @@ export function solve({ puck, team, carrier, out = {}, level = 'beer' }) {
   }
 
   // Short-handed, the centre plays the forward spot of the missing winger.
-  const defRoles = !out[other] ? ROLES : out[other] === 'WL' ? ['C', 'WR', 'DL', 'DR'] : ['WL', 'C', 'DL', 'DR'];
+  const defRoles = !out[other] ? ROLES : out[other] === 'LW' ? ['C', 'RW', 'LD', 'RD'] : ['LW', 'C', 'LD', 'RD'];
 
   const attackers = offRoles.map(r => ROLES.indexOf(r)).map(i => ({ ...off[i], off: true, fixed: i === who }));
   const defenders = def.map(q => ({ ...flip(q), off: false }));

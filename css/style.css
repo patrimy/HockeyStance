@@ -24,6 +24,7 @@ header { display: flex; flex-wrap: wrap; align-items: center; justify-content: s
 #setup[aria-expanded=true] svg { transform: rotate(180deg); }
 header h1 { flex: none; }
 header .seg { flex: 1 1 max(40%, 260px); }
+header #lang, header #size { flex: 1 1 40%; }
 .folded header { flex-wrap: nowrap; }
 .folded header .seg, .folded .bar { display: none; }
 
@@ -65,12 +66,15 @@ header .seg { flex: 1 1 max(40%, 260px); }
   main { display: grid; grid-template-columns: minmax(0, 1fr) clamp(300px, 29vw, 400px); max-width: 1500px; margin: auto; align-items: start; }
   #ice { position: sticky; top: 0; }
   #stage { padding-left: 12px; }
-  #board, .folded #board { height: auto; aspect-ratio: 61.4 / 31.4; max-height: calc(100svh - 120px); border-radius: 12px; background: none; }
+  #board, .folded #board { height: auto; aspect-ratio: var(--shape, 61.4 / 31.4); max-height: calc(100svh - 120px); border-radius: 12px; background: none; }
   #whole, #setup { display: none; }
   #level { margin-left: auto; }
   header h1 { flex: none; }
   header .seg, .folded header .seg { display: flex; flex: none; }
+  header #lang, header #size { flex: none; }
   .folded .bar { display: grid; }
+  .folded header { flex-wrap: wrap; }
+  .bar { grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); }
   #side { padding-left: 16px; }
   #side h2:first-child { margin-top: 4px; }
 }

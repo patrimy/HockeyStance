@@ -133,7 +133,7 @@ const POWER_212 = {
   Dw: ['At the other point', 'Be open for the pass across the blue line. You are also the first one back.'],
   Dm: ['At the point on your side', 'Stay far from your partner, so one player cannot cover both of you.'],
 };
-// 1-3-1, by job: DL on top, WL and DR on the flanks, WR at the net.
+// 1-3-1, by job: LD on top, LW and RD on the flanks, RW at the net.
 const FLANK = {
   s: ['Run it from the half wall', 'You have time. Draw a player towards you, then use the pass that opens.'],
   w: ['Far-side flank', 'Wait at the circle, ready to shoot. The pass across to you is the best chance to score.'],
@@ -141,16 +141,16 @@ const FLANK = {
 };
 const POWER_131 = {
   C: ['In the middle of the box', 'Find the hole between their four players. Shoot at once, or pass it straight on.'],
-  WL: FLANK,
-  WR: ['Front of the net', 'Take the goalie\'s eyes away, tip shots and grab rebounds.'],
-  DL: ['Top of the 1-3-1', 'Keep the puck moving from side to side and shoot when the lane is open. You are the first one back.'],
-  DR: FLANK,
+  LW: FLANK,
+  RW: ['Front of the net', 'Take the goalie\'s eyes away, tip shots and grab rebounds.'],
+  LD: ['Top of the 1-3-1', 'Keep the puck moving from side to side and shoot when the lane is open. You are the first one back.'],
+  RD: FLANK,
 };
 // F3 is the centre when the puck is behind their net or in the middle.
 const HIGH_CENTRE = ['Stay high in the slot', 'Both wingers are deep, so you cover the middle and come back first.'];
 
 function situation(x, has, carrier) {
-  const rush = carrier[0] !== 'D';
+  const rush = carrier[1] !== 'D';
   if (x < -7.5) return has ? 'ownWith' : x < -16 ? 'ownNoLow' : rush ? 'rushNo' : 'ownNoHigh';
   if (x <= 7.5) return has ? 'neuWith' : 'neuNo';
   return !has ? 'attNo' : x > 16 ? 'attWithLow' : rush ? 'attRush' : 'attWithHigh';
@@ -163,8 +163,8 @@ export function advise({ puck, team, out = {}, level = 'beer' }, scene, role) {
   const killing = !has && out.us;
   // A short-handed centre fills in for the missing winger.
   const slot = has ? scene.slots[role] : killing && role === 'C' ? out.us : role;
-  const where = Math.abs(puck.y) < 4 ? 'm' : (puck.y < 0) === (slot[1] === 'L') ? 's' : 'w';
-  const key = slot === 'C' ? 'C' : slot[0] + where, advanced = level === 'advanced';
+  const where = Math.abs(puck.y) < 4 ? 'm' : (puck.y < 0) === (slot[0] === 'L') ? 's' : 'w';
+  const key = slot === 'C' ? 'C' : slot[1] + where, advanced = level === 'advanced';
   const sit = situation(puck.x, has, scene.carrier);
   const entry = killing ? KILL[puck.x < -7.5 ? 'own' : 'out'][key.replace('W', 'F')]
     : has && out.them && (sit === 'attWithLow' || sit === 'attWithHigh') ? (advanced ? POWER_131[slot][where] || POWER_131[slot] : POWER_212[key])
