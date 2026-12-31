@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>HockeyStance</title>
-<meta name="claude:search" content="Interactive ice hockey coaching board. Drag the puck and all players of both teams move to where they should stand. Pick your position, a beer league or advanced level, the zone, who has the puck and 5-on-5, power play or penalty kill, and see suggested passes, skating lanes and shots. White rink on a cobalt page. Also called a hockey tactics board, positioning trainer or playbook.">
+<meta name="claude:search" content="Interactive ice hockey coaching board. Drag the puck and all players of both teams move to where they should stand. In English and German, on an NHL or IIHF size rink. Pick your position, a beer league or advanced level, the zone, who has the puck and 5-on-5, power play or penalty kill, and see suggested passes, skating lanes and shots. White rink on a cobalt page. Also called a hockey tactics board, positioning trainer or playbook.">
 <meta name="description" content="See where to stand on the ice for any puck position.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#123f9c">
@@ -15,22 +15,28 @@
 <body class="folded">
 <header>
   <h1>HockeyStance</h1>
-  <button id="setup" aria-expanded="false" aria-controls="strength level bar"><span></span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4"/></svg></button>
+  <button id="setup" aria-expanded="false" aria-controls="lang size level strength bar"><span></span><svg viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4"/></svg></button>
+  <div class="seg" id="lang" role="group" aria-label="Language">
+    <button data-v="en" lang="en" aria-label="English">EN</button><button data-v="de" lang="de" aria-label="Deutsch">DE</button>
+  </div>
+  <div class="seg" id="size" role="group" aria-label="Rink size">
+    <button data-v="nhl">NHL</button><button data-v="iihf">IIHF</button>
+  </div>
   <div class="seg" id="level" role="group" aria-label="Level">
-    <button data-v="beer">Beer league</button><button data-v="advanced">Advanced</button>
+    <button data-v="beer" data-t>Beer league</button><button data-v="advanced" data-t>Advanced</button>
   </div>
   <div class="seg" id="strength" role="group" aria-label="Players on the ice">
-    <button data-v="even">5 v 5</button><button data-v="power">Power play</button><button data-v="kill">Short-handed</button>
+    <button data-v="even" data-t>5 v 5</button><button data-v="power" data-t>Power play</button><button data-v="kill" data-t>Short-handed</button>
   </div>
 </header>
 <main>
   <section id="ice" aria-label="Rink">
     <div class="bar" id="bar">
       <div class="seg team" id="team" role="group" aria-label="Who has the puck">
-        <button data-v="us">My team's puck</button><button data-v="them">Opponent's puck</button>
+        <button data-v="us" data-t>My team's puck</button><button data-v="them" data-t>Opponent's puck</button>
       </div>
       <div class="seg" id="zone" role="group" aria-label="Zone">
-        <button data-v="defence">Defence</button><button data-v="neutral">Neutral</button><button data-v="attack">Attack</button>
+        <button data-v="defence" data-t>Defence</button><button data-v="neutral" data-t>Neutral</button><button data-v="attack" data-t>Attack</button>
       </div>
     </div>
     <div id="stage">
@@ -38,12 +44,12 @@
       <button id="whole" aria-pressed="false">Whole rink</button>
     </div>
     <div class="under">
-      <p>Drag the puck. Tap a player to give it to them.</p>
-      <button id="back" disabled>Undo</button>
+      <p data-t>Drag the puck. Tap a player to give it to them.</p>
+      <button id="back" data-t disabled>Undo</button>
     </div>
   </section>
   <section id="side">
-    <h2 id="role-h">Your position</h2>
+    <h2 id="role-h" data-t>Your position</h2>
     <div class="chips" id="role" role="group" aria-labelledby="role-h"></div>
     <div id="advice" aria-live="polite"><h3></h3><p></p><small></small></div>
     <h2 id="plays-h"></h2>
